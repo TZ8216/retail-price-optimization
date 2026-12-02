@@ -1,0 +1,106 @@
+---
+title: "Retail Price Optimization"
+output: html_document
+date: "2026-11-14"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+
+
+```{r}
+library(tidyverse)
+
+retail <- read_csv("~/Desktop/retail-price-optimization/retail_price.csv")%>%select(product_id,qty,freight_price, unit_price,customers,month)%>%mutate(total_price=unit_price+freight_price)
+head(retail)
+```
+
+```{r}
+retail_summary <- retail %>%
+  group_by(product_id) %>%
+  summarise(std=sd(total_price)
+  )
+
+retail<-retail%>%left_join(retail_summary)
+
+mod <- lm(
+  log(qty) ~ factor(product_id) +
+    log(unit_price + freight_price):factor(product_id) +
+    log(customers) + factor(month),
+  data = retail)
+
+coef_table <- summary(mod)$coefficients %>%
+  as_tibble(rownames = "term")
+
+
+cust_coef <- coef_table %>%
+  filter(term == "log(customers)") %>%
+  pull(Estimate)
+
+
+int_table <- coef_table %>%
+  filter(str_detect(term, fixed("factor(product_id)")), !str_detect(term, fixed("unit_price"))) %>%
+  mutate(product_id = str_trim(str_remove(term, fixed("factor(product_id)")))) %>%
+  select(product_id, prod_intercept = Estimate)
+
+slope_table <- coef_table %>%
+  filter(str_detect(term, fixed("unit_price"))) %>%
+  mutate(
+    product_id = term %>%
+      str_remove(fixed("factor(product_id)")) %>%
+      str_remove(fixed(":log(unit_price + freight_price)")) %>%
+      str_remove(fixed("log(unit_price + freight_price):")) %>%
+      str_remove(fixed(":log(unit_price)")) %>%
+      str_remove(fixed("log(unit_price):")) %>%
+      str_trim(),
+    elasticity=Estimate
+  ) %>%
+  select(product_id, elasticity)
+
+smearing <- mean(exp(resid(mod)))
+retail_margin <- retail %>%
+  left_join(int_table, by = "product_id") %>%
+  left_join(slope_table, by = "product_id")%>%
+  mutate(pred_qty= ceiling(exp(predict(mod)) * smearing))%>%
+  group_by(product_id) %>%
+  mutate(unit_cost = unit_price * 0.6,
+         org_profit=(unit_price-unit_cost)*qty,
+    opt_price = case_when(elasticity < -1~unit_cost / (1 + 1 / elasticity),.default = total_price),
+    opt_unit_price = round(pmax(opt_price, unit_cost * 1.05),2),
+    opt_unit_cost=opt_unit_price*0.6,
+    opt_profit=(opt_unit_price-opt_unit_cost)*pred_qty,
+    percent_change=(opt_profit-org_profit)*100/(org_profit)
+  ) %>%
+  select(
+    product_id,
+    month,
+    qty,
+    unit_price,
+    opt_unit_price,
+    org_profit,
+    pred_qty,
+    opt_profit,
+    percent_change
+  )
+
+retail_margin
+```
+
+
+```{r}
+new_data <- function(data, n) {
+  sample_n(data, size = n, replace = TRUE)
+}
+retail_sample<-tibble(
+  run = 1:1000,
+  value = replicate(1000, median(new_data(retail_margin,100)$percent_change))
+)
+ggplot(retail_sample, aes(x = value)) +
+  geom_histogram(fill = "dodgerblue", color = "black")
+```
+
+```{r}
+quantile(retail_sample$value,c(0.025,0.5,0.975))
+```
