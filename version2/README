@@ -1,1 +1,33 @@
+# Retail Price Optimization & Customer/Category Segmentation
 
+An exploratory data analysis and pricing strategy workflow built in Python (`Web_retail.ipynb` + `CustomerClustering.py`) using product and shopping cart data from [DummyJSON](https://dummyjson.com)[cite: 1, 2]. The project combines customer segmentation, category-level price/discount correlation analysis, and segment-based price recommendations[cite: 2].
+
+## Project Structure
+
+```text
+retail-price-optimization/
+├── Web_retail.ipynb          # End-to-end data wrangling, metric calculation, clustering, and pricing logic
+├── CustomerClustering.py     # Reusable K-Means segmentation class (`CustomerSegmenter`) and plotting helper
+└── README.md                 # Project documentation
+
+```
+
+## Workflow Overview
+
+1. **Data Collection & Feature Engineering (`Web_retail.ipynb`)**
+
+* Fetches `products` (`id`, `title`, `category`, `price`, `discountPercentage`) and `carts` (`id`, `userId`, `totalProducts`, `totalQuantity`, etc.) from `https://dummyjson.com`.
+* Computes key pricing and conversion metrics at a **50%** assumed margin (`margin_rate = 0.50`), including:
+* `net_price` (discounted unit price)
+* `avg_price` and `std_price` by `category`
+* `price_zscore_in_category` (relative price position within category)
+* `conversion_rate` and `expected_profit_per_user`
+
+2. **Customer Segmentation (`CustomerClustering.py` & `Web_retail.ipynb`)**
+* Uses `CustomerSegmenter` (`StandardScaler` + `KMeans`, `n_clusters=2`) to group users (`userId`) based on price, expected profit per user, conversion rate, and category price z-score.
+* Evaluates cluster separation using the **Silhouette Score** and estimates uncertainty on `expected_profit_per_user` via 1,000-iteration **bootstrap confidence intervals (2.5%–97.5%)**.
+* Generates a log-scale price vs. expected profit bubble chart colored by cluster.
+
+3. **Category Correlation & Price Strategy**
+* Computes category-level correlations between `discountPercentage` and `conversion_rate` (`discount_cv_corr`), as well as `price` and `conversion_rate` (`price_cv_corr`).
+* Classifies categories into four behavioral labels (`Discount Sensitive Good`, `Elastic Good`, `Luxury Good`, `Inelastic Good`) and derives `recommended_price` per segment/item.
